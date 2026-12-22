@@ -10,6 +10,7 @@ from pathlib import Path
 
 import streamlit as st
 
+from fittrack_support import page_support
 from fittrack.database import get_profile, init_db
 from fittrack.pages import page_nutrition, page_profile, page_progress, page_workouts
 
@@ -139,6 +140,7 @@ PAGES = {
     "תזונה": page_nutrition,
     "אימונים": page_workouts,
     "התקדמות": page_progress,
+    "מענה וואטצאפ ללקוחות": page_support,
 }
 
 
