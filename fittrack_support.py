@@ -1,4 +1,4 @@
-"""מענה וואטסאפ ללקוחות באמצעות Google GenAI Interactions API.
+"""מענה וואטסאפ ללקוחות באמצעות Google GenAI GenerateContent API.
 
 שגיאות שרת זמניות מה-API, כפי שהן מגיעות ב-google.genai:
 - InternalServerError — קוד HTTP 500
@@ -42,7 +42,7 @@ def _http_code(exc):
     """מחזיר את קוד ה-HTTP אם קיים, אחרת None."""
     if isinstance(exc, urllib.error.HTTPError):
         return exc.code
-    return getattr(exc, 'code', None)
+    return getattr(exc, 'code', None) or getattr(exc, 'status_code', None)
 
 
 def _is_transient_server_error(exc):
@@ -73,38 +73,28 @@ def _parse_reply(raw):
     return {field: obj[field].strip() for field in ('option1', 'option2')}
 
 
+def list_models(key):
+    client = genai.Client(api_key=key, http_options={'timeout': 15000})
+    return sorted({m.name.removeprefix('models/') for m in client.models.list()
+                   if 'generateContent' in (m.supported_actions or []) and m.name})
+
+
 def generate_reply(message, key, model):
-    model_id = model.removeprefix('models/')
-    client = genai.Client(
-        api_key=key,
-        http_options={'timeout': REQUEST_TIMEOUT_MS, 'retry_options': {'attempts': 1}},
-    )
-    last_error = None
+    client = genai.Client(api_key=key, http_options={'timeout': REQUEST_TIMEOUT_MS, 'retry_options': {'attempts': 1}})
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
-            interaction = client.interactions.create(
-                model=model_id,
-                system_instruction=SYSTEM,
-                input=message,
-                store=False,
-                response_format={
-                    'type': 'text',
-                    'mime_type': 'application/json',
-                    'schema': REPLY_SCHEMA,
-                },
-                generation_config={
-                    'max_output_tokens': 8192,
-                    'thinking_level': 'low',
-                },
-            )
-            return _parse_reply(interaction.output_text)
+            response = client.models.generate_content(
+                model=model.removeprefix('models/'),
+                contents=message,
+                config={'system_instruction': SYSTEM,
+                        'response_mime_type': 'application/json',
+                        'response_schema': REPLY_SCHEMA})
+            return _parse_reply(response.text)
         except Exception as exc:
-            last_error = exc
             if attempt < MAX_ATTEMPTS and _is_transient_server_error(exc):
-                time.sleep(RETRY_WAIT_SEC)
+                time.sleep(RETRY_WAIT_SEC * attempt)
                 continue
             raise
-    raise last_error
 
 
 def _log_error(exc):
@@ -127,6 +117,17 @@ def page_support():
     model = os.environ.get('GEMINI_MODEL','gemini-2.5-flash')
     if not key:
         st.info('העמוד מוכן. יש להגדיר GEMINI_API_KEY בשרת Render כדי להפעיל את המודל.')
+    st.caption('גרסת אבחון 3 — GenerateContent')
+    with st.expander('בדיקת מודלים זמינים (לצורך אבחון)'):
+        if st.button('בדיקת מודלים', disabled=not bool(key)):
+            try:
+                st.session_state['support_models'] = list_models(key)
+            except Exception as exc:
+                st.error('בדיקת מודלים נכשלה: ' + _log_error(exc))
+        available = st.session_state.get('support_models', [])
+        if available:
+            st.code('\n'.join(available), language=None)
+            st.caption('הרשימה אינה מבטיחה זמינות במסלול החינמי. אין לבחור מודל בתשלום.')
     with st.form('support_form'):
         message = st.text_area('הודעת המתאמן (ללא פרטים מזהים)', max_chars=2000)
         consent = st.checkbox('אני מאשר שההודעה אינה כוללת פרטים מזהים או רגישים')
@@ -136,7 +137,7 @@ def page_support():
         if not message.strip() or not consent:
             st.warning('יש למלא הודעה ולאשר את תנאי השימוש.')
         else:
-            log = {'run_id':str(uuid.uuid4()), 'timestamp_utc':datetime.now(timezone.utc).isoformat(), 'model':model, 'status':'error'}
+            log = {'run_id':str(uuid.uuid4()), 'timestamp_utc':datetime.now(timezone.utc).isoformat(), 'model':model, 'status':'error', 'version':'diagnostic-3', 'api':'generateContent'}
             try:
                 with st.spinner('מכינים שתי אפשרויות למענה...'):
                     result = generate_reply(message.strip(),key,model)
@@ -147,7 +148,7 @@ def page_support():
                 st.error(f'שגיאה בשירות המודל ({exc.code}). יש לבדוק את הגדרת המודל, המפתח והמכסה.')
             except Exception as exc:
                 log['error'] = _log_error(exc)
-                st.error('לא התקבל מענה תקין. אפשר לנסות שוב מאוחר יותר.')
+                st.error('לא התקבל מענה תקין: ' + _log_error(exc))
             st.session_state.setdefault('support_logs',[]).append(log)
     result = st.session_state.get('support_result')
     if result:
