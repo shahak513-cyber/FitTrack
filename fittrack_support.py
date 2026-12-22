@@ -12,6 +12,7 @@
 """
 
 import os
+import re
 import json
 import time
 import urllib.error
@@ -84,7 +85,7 @@ def generate_reply(message, key, model):
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
             response = client.models.generate_content(
-                model=model.removeprefix('models/'),
+                model=model.strip().removeprefix('models/'),
                 contents=message,
                 config={'system_instruction': SYSTEM,
                         'response_mime_type': 'application/json',
@@ -105,7 +106,12 @@ def _log_error(exc):
     code = _http_code(exc)
     name = type(exc).__name__
     if code is not None:
-        return f'{name} ({code})'
+        detail = str(getattr(exc, 'message', '') or str(exc))
+        secret = os.environ.get('GEMINI_API_KEY', '')
+        if secret:
+            detail = detail.replace(secret, '[REDACTED]')
+        detail = re.sub(r'https?://\S+', '[URL]', detail)
+        return f'{name} ({code}): {detail[:700]}'
     return name
 
 
@@ -117,13 +123,21 @@ def page_support():
     model = os.environ.get('GEMINI_MODEL','gemini-2.5-flash')
     if not key:
         st.info('העמוד מוכן. יש להגדיר GEMINI_API_KEY בשרת Render כדי להפעיל את המודל.')
-    st.caption('גרסת אבחון 3 — GenerateContent')
+    st.caption('גרסת אבחון 4 — GenerateContent')
     with st.expander('בדיקת מודלים זמינים (לצורך אבחון)'):
         if st.button('בדיקת מודלים', disabled=not bool(key)):
             try:
                 st.session_state['support_models'] = list_models(key)
             except Exception as exc:
                 st.error('בדיקת מודלים נכשלה: ' + _log_error(exc))
+        st.caption('מודל מוגדר: ' + model)
+        if st.button('בדיקת יצירת טקסט בסיסית', disabled=not bool(key)):
+            try:
+                client = genai.Client(api_key=key, http_options={'timeout': REQUEST_TIMEOUT_MS, 'retry_options': {'attempts': 1}})
+                response = client.models.generate_content(model=model.strip().removeprefix('models/'), contents='Reply with OK.')
+                st.success('תוצאת הבדיקה: ' + str(response.text))
+            except Exception as exc:
+                st.error(_log_error(exc))
         available = st.session_state.get('support_models', [])
         if available:
             st.code('\n'.join(available), language=None)
@@ -137,7 +151,7 @@ def page_support():
         if not message.strip() or not consent:
             st.warning('יש למלא הודעה ולאשר את תנאי השימוש.')
         else:
-            log = {'run_id':str(uuid.uuid4()), 'timestamp_utc':datetime.now(timezone.utc).isoformat(), 'model':model, 'status':'error', 'version':'diagnostic-3', 'api':'generateContent'}
+            log = {'run_id':str(uuid.uuid4()), 'timestamp_utc':datetime.now(timezone.utc).isoformat(), 'model':model, 'status':'error', 'version':'diagnostic-4', 'api':'generateContent'}
             try:
                 with st.spinner('מכינים שתי אפשרויות למענה...'):
                     result = generate_reply(message.strip(),key,model)
