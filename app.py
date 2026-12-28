@@ -11,6 +11,7 @@ from pathlib import Path
 import streamlit as st
 
 from fittrack_support import page_support
+from fittrack_meals import page_meals
 from fittrack.database import get_profile, init_db
 from fittrack.pages import page_nutrition, page_profile, page_progress, page_workouts
 
@@ -138,6 +139,7 @@ STYLES = """
 PAGES = {
     "פרופיל": page_profile,
     "תזונה": page_nutrition,
+    "דיווח ארוחה חכם": page_meals,
     "אימונים": page_workouts,
     "התקדמות": page_progress,
     "מענה וואטצאפ ללקוחות": page_support,
@@ -186,7 +188,7 @@ def main():
     page_name = st.sidebar.radio("ניווט", list(PAGES.keys()), label_visibility="collapsed", key="navigation")
     st.sidebar.divider()
     st.sidebar.button("התנתקות", on_click=logout)
-    st.sidebar.caption("הנתונים נשמרים במהלך השימוש הנוכחי בלבד. התנתקות מסיימת את השימוש ומאפסת את הפרטים.")
+    st.sidebar.caption("נתוני הפרופיל המקומיים נשמרים במהלך השימוש הנוכחי בלבד ומתאפסים בהתנתקות. דיווחי ארוחה שנשלחו בהסכמה ל-Make עשויים להישמר בגיליון חיצוני.")
 
     render_header()
     PAGES[page_name]()
