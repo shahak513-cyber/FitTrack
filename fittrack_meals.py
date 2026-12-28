@@ -91,7 +91,7 @@ def send_meal(url, payload):
     )
     # One POST only. Retrying after a timeout can insert duplicate rows in Sheets.
     opener = urllib.request.build_opener(NoRedirect())
-    with opener.open(request, timeout=60) as response:
+    with opener.open(request, timeout=190) as response:
         if response.status != 200:
             raise MealResponseError("unexpected_http_status")
         raw = response.read(65537)
